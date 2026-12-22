@@ -3,7 +3,7 @@
   "name": "Flightwall",
   "codeowners": ["@mthole"],
   "config_flow": true,
-  "dependencies": ["http", "frontend", "websocket_api"],
+  "dependencies": ["http", "frontend"],
   "documentation": "https://github.com/mthole/flightwall",
   "integration_type": "service",
   "iot_class": "cloud_polling",

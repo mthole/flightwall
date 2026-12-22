@@ -2,7 +2,6 @@
 Home Assistant."""
 from __future__ import annotations
 
-import secrets
 from typing import Any
 
 import aiohttp
@@ -14,7 +13,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from . import server as engine
-from .const import CONF_AEROAPI_KEY, CONF_NEW_LINK, CONF_RECEIVER_URL, CONF_TOKEN, DOMAIN
+from .const import CONF_AEROAPI_KEY, CONF_RECEIVER_URL, CONF_REVOKE_SESSIONS, DATA_SESSIONS, DOMAIN
 
 _KEY = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 # (Home Assistant allows no addresses in translated text: the examples come in as placeholders, as code, not links)
@@ -28,7 +27,7 @@ def _schema(key: str = "", receiver: str = "", options: bool = False) -> vol.Sch
         vol.Optional(CONF_AEROAPI_KEY, description={"suggested_value": key}): _KEY,
     }
     if options:
-        fields[vol.Optional(CONF_NEW_LINK, default=False)] = bool
+        fields[vol.Optional(CONF_REVOKE_SESSIONS, default=False)] = bool
     return vol.Schema(fields)
 
 
@@ -68,7 +67,7 @@ class FlightwallConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors[CONF_RECEIVER_URL] = err
             else:
                 return self.async_create_entry(
-                    title="Flightwall", data={CONF_TOKEN: secrets.token_urlsafe(16)}, options=v
+                    title="Flightwall", data={}, options=v
                 )
             return self.async_show_form(
                 step_id="user",
@@ -94,10 +93,10 @@ class FlightwallOptionsFlow(OptionsFlow):
                 errors[CONF_RECEIVER_URL] = err
                 o = v
             else:
-                if user_input.get(CONF_NEW_LINK):      # the old page address stops working; cards ask for the new one
-                    self.hass.config_entries.async_update_entry(
-                        self.config_entry, data={**self.config_entry.data, CONF_TOKEN: secrets.token_urlsafe(16)}
-                    )
+                if user_input.get(CONF_REVOKE_SESSIONS):
+                    sessions = self.hass.data.get(DOMAIN, {}).get(DATA_SESSIONS)
+                    if sessions is not None:
+                        sessions.clear()
                 return self.async_create_entry(data=v)
         return self.async_show_form(
             step_id="init",

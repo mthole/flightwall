@@ -136,7 +136,7 @@ export class FlightBoard {
     this.root.addEventListener('click', () => {
       // on the wall tablet (the HA card adds ?kiosk=1) there is no other way out: a tap means "back to the hub".
       // Anywhere else, phone included, a tap steps to the next aircraft.
-      if (this.kiosk) { fetch(this.api + '/api/dismiss', { method: 'POST' }).catch(() => {}); return; }
+      if (this.kiosk) { fetch(this.api + '/api/dismiss', { method: 'POST', headers: { 'X-Flightwall-Request': 'dismiss' } }).catch(() => {}); return; }
       this.idx++; this.cycleAt = performance.now(); this.draw();
     });
     this.draw(); this._poll();

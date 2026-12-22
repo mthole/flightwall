@@ -8,8 +8,8 @@
  *   aspect_ratio: 16/10           when not in a panel view (a panel view fills the screen)
  *   page: history                 the time-lapse page instead of the live board
  *
- * The page is served by the integration through Home Assistant itself, at a secret path the card asks for over the
- * signed-in websocket connection, so it works wherever this dashboard works (https, remote access) with no extra
+ * The page is served by the integration through Home Assistant itself. The card establishes a short-lived cookie
+ * via an authenticated HTTP request, so it works wherever this dashboard works (https, remote access) with no extra
  * setup. Shipped with the integration, which loads it by itself: no dashboard resource to add. */
 const VERSION = '0.1.7';
 
@@ -77,28 +77,48 @@ class FlightwallCard extends HTMLElement {
     clearTimeout(this._t); this._t = null;
   }
 
-  _say(html) { this._card.classList.add('off'); this._card.querySelector('.m').innerHTML = html; }
+  _say(message) {
+    this._card.classList.add('off');
+    this._card.querySelector('.m').textContent = 'Flightwall · ' + message;
+  }
 
   async _load() {
-    if (!this._card || !this._hass) return;
-    let r;
+    if (!this._card || !this._hass || !this.isConnected || this._loading) return;
+    this._loading = true;
+    clearTimeout(this._t);
+    this._t = null;
+    let delay = 120000;
     try {
-      r = await this._hass.connection.sendMessagePromise({ type: 'flightwall/page' });
+      // HA attaches its own bearer authorization. The response sets an HttpOnly
+      // cookie; neither the HA credential nor the page session goes in the iframe URL.
+      const r = await this._hass.fetchWithAuth('/api/flightwall/session', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store'
+      });
+      if (!r.ok) throw new Error(r.status === 404 ? 'Flightwall is not set up' : 'Page session unavailable');
+      if (!this.isConnected) return;
+      const c = this._c || {}, q = new URLSearchParams();
+      if (c.view === 'dome') q.set('quiet', 'dome');
+      if (c.view === 'scope') q.set('tier', 'scope');
+      if (c.zoom) q.set('zoom', String(c.zoom));
+      if (c.kiosk || (c.kiosk !== false && window.kioskSatellite)) q.set('kiosk', '1');
+      const url = '/flightwall/' + (c.page === 'history' ? 'history.html' : '') + (q.toString() ? '?' + q : '');
+      // A normal renewal never restarts playback. If a suspended browser slept
+      // through the cookie's expiry, reload once after it has a new session.
+      if (url !== this._url || Date.now() - this._renewedAt >= 600000) {
+        this._url = url;
+        this.shadowRoot.querySelector('iframe').src = url;
+      }
+      this._renewedAt = Date.now();
+      this._card.classList.remove('off');
     } catch (e) {
-      this._say(`<div><b style="color:#e8eaed;font-size:19px">Flightwall</b><br>${(e && e.message) || 'Not available'}</div>`);
-      clearTimeout(this._t); this._t = setTimeout(() => this._load(), 30000);
-      return;
+      if (!this.isConnected) return;
+      this._url = null;
+      this._say((e && e.message) || 'Not available');
+      delay = 30000;
+    } finally {
+      this._loading = false;
+      if (this.isConnected) this._t = setTimeout(() => this._load(), delay);
     }
-    const c = this._c || {}, q = new URLSearchParams();
-    if (c.view === 'dome') q.set('quiet', 'dome');
-    if (c.view === 'scope') q.set('tier', 'scope');
-    if (c.zoom) q.set('zoom', String(c.zoom));
-    if (c.kiosk || (c.kiosk !== false && window.kioskSatellite)) q.set('kiosk', '1');
-    const url = r.url + (c.page === 'history' ? 'history.html' : '') + (q.toString() ? '?' + q : '');
-    if (url !== this._url) { this._url = url; this.shadowRoot.querySelector('iframe').src = url; }
-    this._card.classList.remove('off');
-    // ask again every few minutes: after "Make a new page link" an open card (a wall tablet) moves to the new address
-    clearTimeout(this._t); this._t = setTimeout(() => this._load(), 300000);
   }
 }
 

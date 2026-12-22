@@ -224,10 +224,13 @@ please open an issue.
 - The aircraft feeds and OpenStreetMap are only ever asked about **your home rounded to 0.1°**, a point a few miles
   away. Distances are worked out on your own machine. With your own receiver, positions stay on your network; route
   and aircraft lookups still name the flights they ask about.
-- The card's page lives at a random address that Home Assistant gives only to signed-in users. That address is the
-  only key: anyone who has it can open the page without signing in, and the map is centred on your home. So don't
-  share the address or pictures of your live map. If the address gets out, **Make a new page link** in the
-  integration's options (Configure) replaces it, and open cards move to the new one within 5 minutes.
+- The card's page requires a short-lived session issued through Home Assistant's authenticated API. The session is
+  carried by an HttpOnly cookie (Secure over HTTPS), not an address that can leak in logs or copied links. Sessions
+  expire after 10 minutes, with signed-in cards renewing them every 2 minutes without restarting playback. Logging
+  out/revoking the originating HA login invalidates its sessions; reloading the integration or choosing **Revoke
+  page sessions** in Configure also invalidates them. Old secret page links no longer work. Refresh your dashboard
+  after upgrading so it loads the new card. Previously downloaded flight data and pictures of your map may still
+  reveal your location, so don't share those.
 - Everything it records stays in your config folder, under `flightwall/`, and is in your Home Assistant backups.
   It's about 3 MB a day; logs more than seven months old are deleted each night, so it levels off at around 700 MB
   (`keep_months` in [docs/configuration.md](docs/configuration.md); `0` keeps everything).
