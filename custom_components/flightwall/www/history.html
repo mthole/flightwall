@@ -48,6 +48,7 @@
   .ramp { display: flex; height: 8px; border-radius: 3px; overflow: hidden; } .ramp i { flex: 1; }
   .rampl { display: flex; justify-content: space-between; color: var(--ink2); font-size: 12px; margin-top: 3px; }
   details { border-top: 1px solid var(--line); padding-top: 10px; } summary { cursor: pointer; color: var(--ink2); }
+  #table { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
   th, td { text-align: right; padding: 3px 3px; white-space: nowrap; border-bottom: 1px solid var(--line); } th:first-child, td:first-child { text-align: left; }
   th { color: var(--muted); font-weight: 500; }
@@ -66,6 +67,10 @@
     <div class="facts" id="facts"></div>
     <div><div class="lbl">View</div><div class="seg" id="mode"></div></div>
     <div><div class="lbl">Colour by</div><div class="seg" id="colour"></div></div>
+    <details><summary>Featured airports · <span id="airportmode">Automatic</span></summary>
+      <div class="seg" id="airportchoices" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:8px"><button class="play" id="airportreset">Reset to automatic</button><span class="sub" id="airportstatus" role="status"></span></div>
+      <div class="note" style="margin-top:6px">Unselected airports are grouped under Other airports.</div></details>
     <div><div class="lbl" id="leglbl">Legend · click to hide</div><div class="legend" id="legend"></div></div>
     <div id="playbox"><div class="lbl">Playback</div>
       <div class="row"><button class="play" id="play">Pause</button><select class="speed" id="speed" aria-label="Playback speed"></select></div>
@@ -77,5 +82,5 @@
   <div id="tlwrap"><canvas id="tl"></canvas></div>
 </div>
 <div id="tip"></div>
-<script type="module" src="./history.js"></script>
+<script type="module" src="./history.js?v=airport-preferences-1"></script>
 </html>
