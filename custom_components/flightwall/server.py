@@ -925,75 +925,137 @@ def ingest(sample, now):
             log_error('skipped an aircraft record', e)
 
 
+# Feed values are untrusted JSON. Bounds are deliberately generous enough for unusual aircraft,
+# but reject non-finite values, booleans and nonsensical magnitudes before doing geometry or arithmetic.
+HEX_ID = re.compile(r'~?[0-9a-fA-F]{6}')   # readsb permits "~" for non-ICAO addresses
+TRACK_FIELDS = frozenset(('id', 'first', 'trail', 'path', 'min_nm', 'elev_max', 'flyover', 'cs',
+                          'reg', 'type', 'desc', 'op', 'kind', 'cat', 'x', 'y', 'vx', 'vy', 'alt',
+                          'vs', 'gs', 'trk', 'last', 'lat', 'lon', 'dist', 'elev'))
+
+
+def _number(value, lo, hi):
+    # Range comparisons also reject infinities/NaN, without overflowing on a huge JSON integer.
+    return value if type(value) in (int, float) and lo <= value <= hi else None
+
+
+def _text(value, limit):
+    return value if isinstance(value, str) and len(value) <= limit and value.isprintable() else ''
+
+
+def _complete_track(t):
+    # A partial track left behind by an unexpected error must not block every future poll.
+    return (isinstance(t, dict) and TRACK_FIELDS <= t.keys()
+            and _number(t['last'], 0, 1e12) is not None
+            and _number(t['min_nm'], 0, 1e9) is not None
+            and _number(t['elev_max'], -1, 90) is not None
+            and isinstance(t['trail'], list) and isinstance(t['path'], list))
+
+
 def _ingest_one(a, now):
-    if True:
-        if 'lat' not in a or 'lon' not in a:
-            return
-        alt = a.get('alt_baro')
-        if alt == 'ground':
-            return
-        if not isinstance(alt, (int, float)):
-            alt = a.get('alt_geom')
-        if not isinstance(alt, (int, float)):
-            return
-        seen = a.get('seen_pos') or 0
-        if seen > 20:
-            return
-        gs, trk = a.get('gs'), a.get('track')
-        x, y = to_xy(a['lat'], a['lon'])
-        vx = vy = 0.0
-        if isinstance(gs, (int, float)) and isinstance(trk, (int, float)):
-            vx, vy = gs * math.sin(math.radians(trk)), gs * math.cos(math.radians(trk))
-            x, y = x + vx * seen / 3600.0, y + vy * seen / 3600.0     # bring the fix up to "now"
-        vs = a.get('baro_rate')
-        if not isinstance(vs, (int, float)):
-            vs = a.get('geom_rate') if isinstance(a.get('geom_rate'), (int, float)) else None
-        cs = re.sub(r'[^A-Z0-9]', '', (a.get('flight') or '').upper())
-        if len(cs) < 3 or cs in CS_JUNK:   # "N", "0", "VFR": not a callsign. The page shows the registration instead.
-            cs = ''
-        hx = a['hex']
-        t = tracks.get(hx)
-        if not t:
-            t = tracks[hx] = {'id': hx, 'first': now, 'trail': [], 'path': [], 'min_nm': 1e9, 'elev_max': -1, 'flyover': None}
-        d = math.hypot(x, y)
-        el = elevation(d, alt)
-        if not a.get('t') or not a.get('r'):
-            a = with_info(a, hx, d)
-        t.update(cs=cs, reg=a.get('r') or t.get('reg') or '', type=a.get('t') or t.get('type') or '',
-                 desc=a.get('desc') or t.get('desc') or '', op=a.get('ownOp') or t.get('op') or '',     # (adsb.lol has no desc / ownOp)
-                 kind=kind_of(a), cat=a.get('category') or '', x=x, y=y, vx=vx, vy=vy, alt=int(alt), vs=vs, gs=gs, trk=trk, last=now,
-                 lat=a['lat'], lon=a['lon'], dist=d, elev=el)
-        if d < t['min_nm']:
-            t.update(min_nm=d, min_alt=int(alt), min_t=now)
-        if el > t['elev_max']:
-            t.update(elev_max=el, elev_alt=int(alt), elev_nm=d)
-        if not t['trail'] or now - t['trail'][-1][0] >= 7:
-            t['trail'].append((now, round(x, 2), round(y, 2)))
-            del t['trail'][:-40]        # about 5 minutes of real track for the map's tail
-            if isinstance(trk, (int, float)) and d <= HIST_NM and len(t['path']) < 600:
-                t['path'].append((now, round(x, 2), round(y, 2), int(alt), int(trk)))   # the whole pass, for learn_track()
-        if cs and d <= max(cfg().get('scope_nm', 20), 25) + 3:
-            want_route(cs)
+    if not isinstance(a, dict):
+        return
+    hx = a.get('hex')
+    lat = _number(a.get('lat'), -90, 90)
+    lon = _number(a.get('lon'), -180, 180)
+    if not isinstance(hx, str) or len(hx) > 7 or not HEX_ID.fullmatch(hx) or lat is None or lon is None:
+        return
+    if a.get('alt_baro') == 'ground':
+        return
+    alt = _number(a.get('alt_baro'), -5000, 150000)
+    if alt is None:
+        alt = _number(a.get('alt_geom'), -5000, 150000)
+    if alt is None:
+        return
+    seen = 0 if a.get('seen_pos') is None else _number(a['seen_pos'], 0, 20)
+    if seen is None:
+        return
+
+    # Optional fields may be unavailable; malformed values are treated like missing values.
+    gs = _number(a.get('gs'), 0, 3000)
+    trk = _number(a.get('track'), 0, 360)
+    vs = _number(a.get('baro_rate'), -60000, 60000)
+    if vs is None:
+        vs = _number(a.get('geom_rate'), -60000, 60000)
+    cs = re.sub(r'[^A-Z0-9]', '', _text(a.get('flight'), 32).upper())
+    if len(cs) < 3 or cs in CS_JUNK:   # "N", "0", "VFR": not a callsign. The page shows the registration instead.
+        cs = ''
+    reg = _text(a.get('r'), 32)
+    typ = _text(a.get('t'), 16)
+    desc = _text(a.get('desc'), 256)
+    op = _text(a.get('ownOp'), 256)
+    cat = _text(a.get('category'), 8)
+    flags = a.get('dbFlags')
+    flags = flags if type(flags) is int and 0 <= flags <= 0xffffffff else 0
+
+    x, y = to_xy(lat, lon)
+    vx = vy = 0.0
+    if gs is not None and trk is not None:
+        vx, vy = gs * math.sin(math.radians(trk)), gs * math.cos(math.radians(trk))
+        x, y = x + vx * seen / 3600.0, y + vy * seen / 3600.0     # bring the fix up to "now"
+    d = math.hypot(x, y)
+    el = elevation(d, alt)
+    old = tracks.get(hx)
+    # Preserve known metadata when a receiver omits it, then enrich missing values.
+    if _complete_track(old):
+        reg, typ = reg or _text(old.get('reg'), 32), typ or _text(old.get('type'), 16)
+        desc, op = desc or _text(old.get('desc'), 256), op or _text(old.get('op'), 256)
+    # Retain upstream's local-receiver enrichment, with validated input and output.
+    if not typ or not reg:
+        info = with_info({'r': reg, 't': typ, 'desc': desc, 'ownOp': op}, hx, d)
+        reg, typ = _text(info.get('r'), 32), _text(info.get('t'), 16)
+        desc, op = _text(info.get('desc'), 256), _text(info.get('ownOp'), 256)
+    kind = kind_of({'t': typ, 'category': cat, 'dbFlags': flags})
+
+    # Prepare a complete update locally. Copy lists only when extending them, so an exception before
+    # publishing this record cannot leave a new partial entry or damage an existing good track.
+    if _complete_track(old):
+        t = dict(old)
+    else:
+        t = {'id': hx, 'first': now, 'trail': [], 'path': [], 'min_nm': 1e9, 'elev_max': -1, 'flyover': None}
+    t.update(cs=cs, reg=reg or _text(t.get('reg'), 32), type=typ or _text(t.get('type'), 16),
+             desc=desc or _text(t.get('desc'), 256), op=op or _text(t.get('op'), 256),  # adsb.lol has no desc / ownOp
+             kind=kind, cat=cat, x=x, y=y, vx=vx, vy=vy, alt=int(alt), vs=vs, gs=gs, trk=trk, last=now,
+             lat=lat, lon=lon, dist=d, elev=el)
+    if d < t['min_nm']:
+        t.update(min_nm=d, min_alt=int(alt), min_t=now)
+    if el > t['elev_max']:
+        t.update(elev_max=el, elev_alt=int(alt), elev_nm=d)
+    if not t['trail'] or now - t['trail'][-1][0] >= 7:
+        t['trail'] = (t['trail'] + [(now, round(x, 2), round(y, 2))])[-40:]  # about 5 minutes of real track
+        if trk is not None and d <= HIST_NM and len(t['path']) < 600:
+            t['path'] = t['path'] + [(now, round(x, 2), round(y, 2), int(alt), int(trk))]
+    tracks[hx] = t
+    if cs and d <= max(cfg().get('scope_nm', 20), 25) + 3:
+        want_route(cs)
 
 
 def expire(now):
     """Close passes we have not heard from for 2 minutes. Lock held."""
-    for hx in [h for h, t in tracks.items() if now - t['last'] > 120]:
-        t = tracks.pop(hx)
-        learn_track(t, now)
-        if t['min_nm'] <= 15:
-            r = route_for(t)
-            rec = {'t': round(t.get('min_t', t['last'])), 'hex': hx, 'cs': t['cs'], 'reg': t['reg'], 'type': t['type'],
-                   'kind': t['kind'], 'min_nm': round(t['min_nm'], 2), 'min_alt': t.get('min_alt'),
-                   'elev_max': round(t['elev_max'], 1), 'elev_alt': t.get('elev_alt'),
-                   'elev_nm': round(t.get('elev_nm', 0), 2), 'gs': t.get('gs'),
-                   'route': r['text'] if r else None, 'route_ok': bool(r and r['ok']), 'route_src': r['src'] if r else None,
-                   'flyover': t['flyover']}
-            try:
+    incomplete = 0
+    for hx, t in list(tracks.items()):
+        if not _complete_track(t):
+            del tracks[hx]
+            incomplete += 1
+            continue
+        if now - t['last'] <= 120:
+            continue
+        del tracks[hx]
+        try:
+            learn_track(t, now)
+            if t['min_nm'] <= 15:
+                r = route_for(t)
+                rec = {'t': round(t.get('min_t', t['last'])), 'hex': hx, 'cs': t['cs'], 'reg': t['reg'], 'type': t['type'],
+                       'kind': t['kind'], 'min_nm': round(t['min_nm'], 2), 'min_alt': t.get('min_alt'),
+                       'elev_max': round(t['elev_max'], 1), 'elev_alt': t.get('elev_alt'),
+                       'elev_nm': round(t.get('elev_nm', 0), 2), 'gs': t.get('gs'),
+                       'route': r['text'] if r else None, 'route_ok': bool(r and r['ok']), 'route_src': r['src'] if r else None,
+                       'flyover': t['flyover']}
                 with open(os.path.join(DATA, time.strftime('passes-%Y-%m.jsonl', time.gmtime(now))), 'a') as f:
                     f.write(json.dumps(rec) + '\n')
-            except Exception as e:
-                log('pass log failed:', e)
+        except Exception as e:
+            log_error('could not close a pass', e)
+    if incomplete:
+        log('discarded %d incomplete aircraft track(s)' % incomplete)
     for hx in [h for h, until in cooldown.items() if until < now]:
         del cooldown[hx]
 
