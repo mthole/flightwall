@@ -11,7 +11,7 @@
  * The page is served by the integration through Home Assistant itself. The card establishes a short-lived cookie
  * via an authenticated HTTP request, so it works wherever this dashboard works (https, remote access) with no extra
  * setup. Shipped with the integration, which loads it by itself: no dashboard resource to add. */
-const VERSION = '0.1.8';
+const VERSION = '0.2.0';
 const SESSION_MS = 600000, RENEW_MS = 120000, RETRY_MS = 30000;     // SESSION_MS: SESSION_TTL in view.py
 const PREF_KEY = 'flightwall.history_preferences';
 const validPreferences = value => value === null || (Array.isArray(value) && value.length <= 32 &&
