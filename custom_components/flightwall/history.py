@@ -116,6 +116,10 @@ def endpoint_airport(q, large):
     nearest = min(dist, key=dist.get, default=None)
     return nearest if nearest is not None and dist[nearest] < 4.0 else None
 
+sx, sy = SHIFT or (0.0, 0.0)
+R = a.radius if SHIFT else 22
+# A copy to share names only the airports inside its own circle: one outside it would say more about where the house is.
+named = {k for k, v in airports.items() if not SHIFT or math.hypot(v[0] - sx, v[1] - sy) <= R}
 
 KINDS = {'large': 0, 'small': 1, 'light': 1, 'heli': 2, 'military': 3, 'other': 3, '': 3}     # airliner-size / small / helicopter / other
 
@@ -207,7 +211,7 @@ for name in logs('tracks'):
             for rn in runs:
                 start = r['t0'] + (rn.pop() if SHIFT else 0)
                 th = thin(rn)
-                tracks.append([start, len(X), len(th), KINDS.get(kind, 3), role, cur, cs, typ, r.get('dest') or '', airport_id])
+                tracks.append([start, len(X), len(th), KINDS.get(kind, 3), role, cur, cs, typ, r.get('dest') or '', airport_id if airport_id in named else None])
                 for q in th:
                     X.append(max(-32000, min(32000, round(q[1] * 100)))); Y.append(max(-32000, min(32000, round(q[2] * 100))))
                     A.append(max(0, min(65535, round(q[3] / 25)))); T.append(min(65535, int(q[0])))
@@ -238,9 +242,6 @@ if not a.no_weather and main and tracks:
         wx.sort()
     except Exception as e:
         print('weather skipped:', str(e)[:100])
-
-sx, sy = SHIFT or (0.0, 0.0)
-R = a.radius if SHIFT else 22
 meta = {
     'generated': round(now), 'radius_nm': R, 'home': (not SHIFT) or a.marker, 'shared': bool(a.shared or SHIFT), 'where': a.where, 'runway_deg': main[2] if main else None, 'main_airport': main_id, 'units': cfg.get('units', 'imperial'), 'receiver': bool(cfg.get('receiver_url')),
     'tracks': tracks, 'flow': changes, 'wx': wx,

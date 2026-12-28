@@ -150,6 +150,13 @@ test('a stray large aircraft does not feature a small field', async () => {
   assert.ok(labels().includes('Landing at other airports2'));     // SQL's one, and OAK's (1 of 105 is no airline airport either)
 });
 
+test('unnamed airports in a share copy are grouped, not given to the main airport', async () => {
+  const { labels } = await loadPage(fixture(false, false, [[0, null], [1, null]]));
+  assert.ok(labels().includes('Landing at SFO1'));
+  assert.ok(labels().includes('Landing at other airports1'));
+  assert.ok(labels().includes('Taking off from other airports1'));
+});
+
 test('authenticated parent preferences hydrate, save, reset, and ignore unrelated origins', async () => {
   const { el, labels, click, messages, receive } = await loadPage(fixture(), true);
   assert.equal(messages[0].msg.type, 'flightwall/preferences/get');

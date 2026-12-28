@@ -38,8 +38,10 @@ let knownAirports = [], preferences = null, automaticAirports = [], edited = fal
 function discoverAirports() {
   const counts = new Map();
   for (const tr of TR) if (tr.role === 0 || tr.role === 1) {
-    // Legacy history files attribute all arrivals and departures to the main airport.
-    tr.airport = tr.airport || M.main_airport || (M.airports[0] || {}).id || 'the airport';
+    // Legacy history files attribute all arrivals and departures to the main airport. (null is not legacy: a copy
+    // to share leaves out the names of airports outside its circle, and they count as "other airports".)
+    if (tr.airport === undefined) tr.airport = M.main_airport || (M.airports[0] || {}).id || 'the airport';
+    if (tr.airport === null) continue;
     counts.set(tr.airport, (counts.get(tr.airport) || 0) + (tr.kind === 0 ? 1 : 0));
   }
   const ids = new Set([...M.airports.map(ap => ap.id), ...counts.keys()]);
@@ -430,7 +432,7 @@ function pointer() {
     let best = null, bd = 18;
     for (const h of S.heads) { const dd = Math.hypot(h[0] - e.offsetX, h[1] - e.offsetY); if (dd < bd) { bd = dd; best = h; } }
     if (!best || S.mode === 'expo') { tip(null); return; }
-    const tr = best[2]; tip(`<b>${esc(tr.cs) || 'No callsign'}</b>${tr.type ? ' · ' + esc(tr.type) : ''}<br>${altText(best[3] * 25)} · ${esc(tr.role === 0 ? 'Landing at ' + tr.airport : tr.role === 1 ? 'Taking off from ' + tr.airport : activityLabels.get(tr.activity))}${tr.dest && tr.role !== 0 ? '<br>to ' + esc(tr.dest) : ''}`, e.clientX, e.clientY);
+    const tr = best[2]; tip(`<b>${esc(tr.cs) || 'No callsign'}</b>${tr.type ? ' · ' + esc(tr.type) : ''}<br>${altText(best[3] * 25)} · ${esc(tr.role === 0 ? 'Landing at ' + (tr.airport || 'another airport') : tr.role === 1 ? 'Taking off from ' + (tr.airport || 'another airport') : activityLabels.get(tr.activity))}${tr.dest && tr.role !== 0 ? '<br>to ' + esc(tr.dest) : ''}`, e.clientX, e.clientY);
   };
   top.onpointerleave = () => tip(null);
 }

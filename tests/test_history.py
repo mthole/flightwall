@@ -102,6 +102,16 @@ class HistoryTest(unittest.TestCase):
         ])
         self.assertEqual(self.roles(meta), {'circuit': (2, None), 'hop': (0, 'BBB')})
 
+    def test_share_copy_does_not_name_airports_outside_its_circle(self):
+        # Shared circle: 10 nm around a point 5 nm west of home. BBB (10 nm east of home) is outside it.
+        away = {'id': 'BBB', 'lat': 0, 'lon': 10 / 60}
+        low, high = (10, 0, 1000), (-10, 0, 6000)
+        meta = self.pack([MAIN, away], [track('in', low, high), track('main', (-10, 0, 6000), AT_MAIN)],
+                         '--center=0,%f' % (-5 / 60), '--radius', '10')
+        self.assertEqual([a['id'] for a in meta['airports']], ['AAA'])
+        self.assertNotIn('BBB', json.dumps(meta))
+        self.assertEqual({(r[4], r[9]) for r in meta['tracks']}, {(1, None), (0, 'AAA')})
+
     def test_single_airport(self):
         meta = self.pack([MAIN], [track('in', FAR, AT_MAIN), track('out', AT_MAIN, FAR)])
         self.assertEqual(self.roles(meta), {'in': (0, 'AAA'), 'out': (1, 'AAA')})
