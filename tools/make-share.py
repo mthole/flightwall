@@ -59,7 +59,7 @@ www = os.path.join(APP, 'www')
 
 
 def page_files(radius, where):
-    html = open(os.path.join(www, 'history.html')).read().replace('<title>', '<meta name="robots" content="noindex, nofollow">\n<title>', 1)
+    html = open(os.path.join(www, 'history.html')).read().replace('<title>', '<meta name="robots" content="noindex, nofollow">\n<title>', 1).replace('?v=__BUILD__', '')
     open(os.path.join(out, 'index.html'), 'w').write(html)
     shutil.copy(os.path.join(www, 'history.js'), os.path.join(out, 'history.js'))
     for n in os.listdir(www):

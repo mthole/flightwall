@@ -1526,6 +1526,9 @@ def respond(method, path, query):
         body = f.read()
     if rel == 'index.html':
         body = body.replace(b'__BUILD__', build_id().encode())
+    elif rel == 'history.html':          # build_id leaves the time-lapse out, so its script goes by its own contents
+        with open(os.path.join(root, 'history.js'), 'rb') as f:
+            body = body.replace(b'__BUILD__', hashlib.md5(f.read()).hexdigest()[:10].encode())
     return 200, body, MIME.get(os.path.splitext(full)[1], 'application/octet-stream')
 
 

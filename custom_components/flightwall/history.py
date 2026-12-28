@@ -8,7 +8,7 @@ pass logs; by hand:
 
 Two GENERATED files (runtime data, not in git: they are centred on the house):
   history-data.json  what each pass was (time, kind, what it was doing, runway direction in use, callsign, type,
-                     destination), when the runways turned round, hourly weather, the places drawn on the map
+                     destination, activity airport), when the runways turned round, hourly weather, the places drawn on the map
   history-data.bin   every position: N (uint32), then x[N] and y[N] (int16, 1/100 nm east / north of home),
                      alt[N] (uint16, 25 ft steps), t[N] (uint16, seconds since the pass began); little-endian
 
@@ -101,7 +101,25 @@ for name in logs('passes'):
 airports = {ap_['id']: (*xy(ap_['lat'], ap_['lon']), ap_.get('runway_deg')) for ap_ in cfg.get('airports', [])}
 main_id = next((k for k, v in airports.items() if v[2] is not None), None)
 main = airports[main_id] if main_id else None
-second = [v for k, v in airports.items() if v[2] is None]      # the other fields: local traffic
+
+
+def endpoint_airport(q, large):
+    # Infer an airport from a low track endpoint, not a flight-plan lookup. Use the nearest
+    # eligible field so overlapping airport catchments don't always favour the main airport. Except for
+    # airliners: a small field can lie just off the main runway's end (Pearson, 3 nm from PDX), nearer to
+    # the last position heard than the airport they are landing at.
+    if q[3] >= 2500:
+        return None
+    dist = {k: math.hypot(q[1] - v[0], q[2] - v[1]) for k, v in airports.items()}
+    if large and main and dist[main_id] < 4.0:
+        return main_id
+    nearest = min(dist, key=dist.get, default=None)
+    return nearest if nearest is not None and dist[nearest] < 4.0 else None
+
+sx, sy = SHIFT or (0.0, 0.0)
+R = a.radius if SHIFT else 22
+# A copy to share names only the airports inside its own circle: one outside it would say more about where the house is.
+named = {k for k, v in airports.items() if not SHIFT or math.hypot(v[0] - sx, v[1] - sy) <= R}
 
 KINDS = {'large': 0, 'small': 1, 'light': 1, 'heli': 2, 'military': 3, 'other': 3, '': 3}     # airliner-size / small / helicopter / other
 
@@ -137,8 +155,6 @@ tracks = []
 changes = []
 last12, cur = [], 0
 raw = 0
-low_main = lambda q: main and q[3] < 2500 and math.hypot(q[1] - main[0], q[2] - main[1]) < 4.0
-low_other = lambda q: q[3] < 2000 and any(math.hypot(q[1] - s_[0], q[2] - s_[1]) < 3.0 for s_ in second)
 for name in logs('tracks'):
     with open(os.path.join(a.data_dir, name)) as f:
         for line in f:                         # (on file in the order the passes ended)
@@ -149,11 +165,19 @@ for name in logs('tracks'):
             pts = r.get('pts') or ()
             if len(pts) < 8:
                 continue
+            cs = r.get('cs') or ''
+            typ = kind = ''
+            c = seen.get(cs)
+            tend = r['t0'] + pts[-1][0]
+            if c:
+                t_, typ_, kind_ = min(c, key=lambda e: abs(e[0] - tend))
+                if abs(t_ - tend) < 1800:
+                    typ, kind = typ_, kind_
             # runway direction in use, as paths.py does it: the majority of the last 12 landings and take-offs. Worked
             # out from a month before the first day shown too, so that day starts with the right answer.
             if main:
                 for q in (pts[0], pts[-1]):
-                    if q[3] < 1800 and math.hypot(q[1] - main[0], q[2] - main[1]) < 4.0:
+                    if q[3] < 1800 and endpoint_airport(q, kind == 'large') == main_id:
                         d = 1 if abs(wrap(q[4] - main[2])) <= 40 else 2 if abs(wrap(q[4] - main[2] - 180)) <= 40 else 0
                         if d:
                             last12 = (last12 + [d])[-12:]
@@ -164,18 +188,14 @@ for name in logs('tracks'):
             if now - r['t0'] > a.days * 86400:
                 continue
             raw += len(pts)
-            cs = r.get('cs') or ''
-            typ = kind = ''
-            c = seen.get(cs)
-            tend = r['t0'] + pts[-1][0]
-            if c:
-                t_, typ_, kind_ = min(c, key=lambda e: abs(e[0] - tend))
-                if abs(t_ - tend) < 1800:
-                    typ, kind = typ_, kind_
-            # what it was doing: 0 landing at the main airport, 1 taking off from it, 2 local (began or ended low at
-            # another field, or never above 4,000 ft), 3 passing through
-            first, lastp = pts[0], pts[-1]
-            role = 0 if low_main(lastp) else 1 if low_main(first) else 2 if (low_other(first) or low_other(lastp) or max(q[3] for q in pts) < 4000) else 3
+            # Keep one activity per pass (arrival wins if both endpoints match, as before).
+            # 0 landing, 1 taking off, 2 local (up and back down at one field, or never above 4,000 ft), 3 passing through.
+            arrival, departure = (endpoint_airport(q, kind == 'large') for q in (pts[-1], pts[0]))
+            low = max(q[3] for q in pts) < 4000
+            if low and arrival == departure:       # a training circuit, or a hop that came back
+                arrival = departure = None
+            airport_id = arrival or departure
+            role = 0 if arrival else 1 if departure else 2 if low else 3
             runs = [pts]
             if SHIFT:                          # shift, cut to the public circle; a pass that leaves and comes back becomes two
                 runs, run = [], []
@@ -191,7 +211,7 @@ for name in logs('tracks'):
             for rn in runs:
                 start = r['t0'] + (rn.pop() if SHIFT else 0)
                 th = thin(rn)
-                tracks.append([start, len(X), len(th), KINDS.get(kind, 3), role, cur, cs, typ, r.get('dest') or ''])
+                tracks.append([start, len(X), len(th), KINDS.get(kind, 3), role, cur, cs, typ, r.get('dest') or '', airport_id if airport_id in named else None])
                 for q in th:
                     X.append(max(-32000, min(32000, round(q[1] * 100)))); Y.append(max(-32000, min(32000, round(q[2] * 100))))
                     A.append(max(0, min(65535, round(q[3] / 25)))); T.append(min(65535, int(q[0])))
@@ -222,9 +242,6 @@ if not a.no_weather and main and tracks:
         wx.sort()
     except Exception as e:
         print('weather skipped:', str(e)[:100])
-
-sx, sy = SHIFT or (0.0, 0.0)
-R = a.radius if SHIFT else 22
 meta = {
     'generated': round(now), 'radius_nm': R, 'home': (not SHIFT) or a.marker, 'shared': bool(a.shared or SHIFT), 'where': a.where, 'runway_deg': main[2] if main else None, 'main_airport': main_id, 'units': cfg.get('units', 'imperial'), 'receiver': bool(cfg.get('receiver_url')),
     'tracks': tracks, 'flow': changes, 'wx': wx,

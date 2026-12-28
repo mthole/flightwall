@@ -13,6 +13,9 @@
  * setup. Shipped with the integration, which loads it by itself: no dashboard resource to add. */
 const VERSION = '0.1.8';
 const SESSION_MS = 600000, RENEW_MS = 120000, RETRY_MS = 30000;     // SESSION_MS: SESSION_TTL in view.py
+const PREF_KEY = 'flightwall.history_preferences';
+const validPreferences = value => value === null || (Array.isArray(value) && value.length <= 32 &&
+  value.every(id => typeof id === 'string' && id.length <= 64));
 
 class FlightwallCard extends HTMLElement {
   static getStubConfig() { return { view: 'map' }; }
@@ -40,6 +43,10 @@ class FlightwallCard extends HTMLElement {
     if (!this._onVisible) {           // a tablet that slept: don't leave the board waiting for the next renewal
       this._onVisible = () => { if (!document.hidden && Date.now() - this._renewedAt >= RENEW_MS) this._load(); };
       document.addEventListener('visibilitychange', this._onVisible);
+    }
+    if (!this._onPreferences) {
+      this._onPreferences = e => this._handlePreferences(e);
+      window.addEventListener('message', this._onPreferences);
     }
     for (let n = this; n; n = n.parentNode || n.host) if (n.localName === 'hui-panel-view') { this._panel = true; break; }
     this._size();
@@ -85,6 +92,10 @@ class FlightwallCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._onPreferences) {
+      window.removeEventListener('message', this._onPreferences);
+      this._onPreferences = null;
+    }
     if (this._onResize) { window.removeEventListener('resize', this._onResize); this._onResize = null; }
     if (this._onVisible) { document.removeEventListener('visibilitychange', this._onVisible); this._onVisible = null; }
     clearTimeout(this._t); this._t = null;
@@ -105,6 +116,47 @@ class FlightwallCard extends HTMLElement {
   _say(message) {
     this._card.classList.add('off');
     this._card.querySelector('.m').textContent = 'Flightwall · ' + message;
+  }
+
+  // The iframe never receives HA credentials. Only this card can access the
+  // authenticated user's frontend data, and only the history frame can request it.
+  async _handlePreferences(e) {
+    const frame = this.shadowRoot && this.shadowRoot.querySelector('iframe');
+    if (!this.isConnected || !this._hass || !this._c || this._c.page !== 'history' ||
+        !frame || e.source !== frame.contentWindow || e.origin !== window.location.origin || !e.data) return;
+    const connection = this._hass.connection;
+    if (!connection) return;
+    const { type, value, id } = e.data;
+    const reply = data => {
+      if (this.isConnected && this._c.page === 'history' && this._hass.connection === connection &&
+          frame.contentWindow === e.source) e.source.postMessage(data, e.origin);
+    };
+    if (type === 'flightwall/preferences/get') {
+      try {
+        await this._preferenceWrites;
+        const result = await connection.sendMessagePromise({ type: 'frontend/get_user_data', key: PREF_KEY });
+        const stored = result.value;
+        reply({ type: 'flightwall/preferences/load', ok: true, value: validPreferences(stored) ? stored : null });
+      } catch (err) {
+        reply({ type: 'flightwall/preferences/load', ok: false });
+      }
+    } else if (type === 'flightwall/preferences/save' && validPreferences(value) && Number.isSafeInteger(id)) {
+      // Serialize rapid edits so that the most recent selection wins.
+      const stored = value === null ? null : [...new Set(value)];
+      const previous = this._preferenceWrites;
+      const write = (async () => {
+        try {
+          await previous;
+          if (!this.isConnected || this._hass.connection !== connection) throw new Error('Disconnected');
+          await connection.sendMessagePromise({ type: 'frontend/set_user_data', key: PREF_KEY, value: stored });
+          reply({ type: 'flightwall/preferences/saved', id, ok: true });
+        } catch (err) {
+          reply({ type: 'flightwall/preferences/saved', id, ok: false });
+        }
+      })();
+      this._preferenceWrites = write;
+      await write;
+    }
   }
 
   async _load() {
