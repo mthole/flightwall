@@ -103,15 +103,18 @@ main_id = next((k for k, v in airports.items() if v[2] is not None), None)
 main = airports[main_id] if main_id else None
 
 
-def endpoint_airport(q):
+def endpoint_airport(q, large):
     # Infer an airport from a low track endpoint, not a flight-plan lookup. Use the nearest
-    # eligible field so overlapping airport catchments don't always favour the main airport.
+    # eligible field so overlapping airport catchments don't always favour the main airport. Except for
+    # airliners: a small field can lie just off the main runway's end (Pearson, 3 nm from PDX), nearer to
+    # the last position heard than the airport they are landing at.
     if q[3] >= 2500:
         return None
-    nearest = min(airports, key=lambda k: math.hypot(q[1] - airports[k][0], q[2] - airports[k][1]), default=None)
-    if nearest is not None and math.hypot(q[1] - airports[nearest][0], q[2] - airports[nearest][1]) < 4.0:
-        return nearest
-    return None
+    dist = {k: math.hypot(q[1] - v[0], q[2] - v[1]) for k, v in airports.items()}
+    if large and main and dist[main_id] < 4.0:
+        return main_id
+    nearest = min(dist, key=dist.get, default=None)
+    return nearest if nearest is not None and dist[nearest] < 4.0 else None
 
 
 KINDS = {'large': 0, 'small': 1, 'light': 1, 'heli': 2, 'military': 3, 'other': 3, '': 3}     # airliner-size / small / helicopter / other
@@ -158,11 +161,19 @@ for name in logs('tracks'):
             pts = r.get('pts') or ()
             if len(pts) < 8:
                 continue
+            cs = r.get('cs') or ''
+            typ = kind = ''
+            c = seen.get(cs)
+            tend = r['t0'] + pts[-1][0]
+            if c:
+                t_, typ_, kind_ = min(c, key=lambda e: abs(e[0] - tend))
+                if abs(t_ - tend) < 1800:
+                    typ, kind = typ_, kind_
             # runway direction in use, as paths.py does it: the majority of the last 12 landings and take-offs. Worked
             # out from a month before the first day shown too, so that day starts with the right answer.
             if main:
                 for q in (pts[0], pts[-1]):
-                    if q[3] < 1800 and endpoint_airport(q) == main_id:
+                    if q[3] < 1800 and endpoint_airport(q, kind == 'large') == main_id:
                         d = 1 if abs(wrap(q[4] - main[2])) <= 40 else 2 if abs(wrap(q[4] - main[2] - 180)) <= 40 else 0
                         if d:
                             last12 = (last12 + [d])[-12:]
@@ -173,17 +184,9 @@ for name in logs('tracks'):
             if now - r['t0'] > a.days * 86400:
                 continue
             raw += len(pts)
-            cs = r.get('cs') or ''
-            typ = kind = ''
-            c = seen.get(cs)
-            tend = r['t0'] + pts[-1][0]
-            if c:
-                t_, typ_, kind_ = min(c, key=lambda e: abs(e[0] - tend))
-                if abs(t_ - tend) < 1800:
-                    typ, kind = typ_, kind_
             # Keep one activity per pass (arrival wins if both endpoints match, as before).
             # 0 landing, 1 taking off, 2 local (never above 4,000 ft), 3 passing through.
-            arrival, departure = endpoint_airport(pts[-1]), endpoint_airport(pts[0])
+            arrival, departure = (endpoint_airport(q, kind == 'large') for q in (pts[-1], pts[0]))
             airport_id = arrival or departure
             role = 0 if arrival else 1 if departure else 2 if max(q[3] for q in pts) < 4000 else 3
             runs = [pts]

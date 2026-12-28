@@ -47,9 +47,12 @@ function discoverAirports() {
   knownAirports = [...ids].sort((a, b) => (b === M.main_airport) - (a === M.main_airport) ||
     (counts.get(b) || 0) - (counts.get(a) || 0) || a.localeCompare(b));
   // Only airliner-size traffic contributes to the ranking, not training circuits,
-  // helicopters or small planes. Always retain the primary airport if known.
+  // helicopters or small planes, and it has to be a real share of it: the odd large
+  // aircraft low near a small field doesn't make an airline airport. Always retain
+  // the primary airport if known.
+  const enough = [...counts.values()].reduce((a, b) => a + b, 0) * 0.02;
   automaticAirports = [...(M.main_airport ? [M.main_airport] : []),
-    ...knownAirports.filter(id => id !== M.main_airport && counts.get(id) > 0).slice(0, 2)];
+    ...knownAirports.filter(id => id !== M.main_airport && counts.get(id) > 0 && counts.get(id) >= enough).slice(0, 2)];
 }
 function featuredAirports() {
   return preferences === null ? automaticAirports : knownAirports.filter(id => preferences.includes(id));

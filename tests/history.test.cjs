@@ -142,6 +142,14 @@ test('automatic selection uses large-aircraft traffic, groups smaller airports a
   assert.equal(el('airportmode').textContent, 'Automatic');
 });
 
+test('a stray large aircraft does not feature a small field', async () => {
+  const jets = Array.from({ length: 100 }, (_, i) => [i % 2, 'SFO', 0]);
+  const { labels } = await loadPage(fixture(false, false, [...jets, [0, 'SQL', 0]]));
+  assert.ok(labels().some(l => l.startsWith('Landing at SFO')));
+  assert.equal(labels().some(l => l.includes('SQL')), false);
+  assert.ok(labels().includes('Landing at other airports2'));     // SQL's one, and OAK's (1 of 105 is no airline airport either)
+});
+
 test('authenticated parent preferences hydrate, save, reset, and ignore unrelated origins', async () => {
   const { el, labels, click, messages, receive } = await loadPage(fixture(), true);
   assert.equal(messages[0].msg.type, 'flightwall/preferences/get');

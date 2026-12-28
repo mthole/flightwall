@@ -26,19 +26,23 @@ def track(cs, first, last, heading=90):
 
 
 class HistoryTest(unittest.TestCase):
-    def pack(self, airports, tracks):
+    def pack(self, airports, tracks, *args, kinds=None):
         with tempfile.TemporaryDirectory() as d:
             directory = Path(d)
             (directory / 'config.json').write_text(json.dumps({'airports': airports}))
             now = int(time.time())
             for i, tr in enumerate(tracks):
                 tr['t0'] = now - 1200 + i * 80
+            for tr in tracks:      # the pass log is where a track's kind comes from
+                name = time.strftime('passes-%Y-%m.jsonl', time.gmtime(tr['t0']))
+                with (directory / name).open('a') as f:
+                    f.write(json.dumps({'t': tr['t0'] + 70, 'cs': tr['cs'], 'type': '', 'kind': (kinds or {}).get(tr['cs'], '')}) + '\n')
             # Keep all records in the month corresponding to the track timestamps.
             for tr in tracks:
                 name = time.strftime('tracks-%Y-%m.jsonl', time.gmtime(tr['t0']))
                 with (directory / name).open('a') as f:
                     f.write(json.dumps(tr) + '\n')
-            subprocess.run([sys.executable, str(HISTORY), d, d, '--config', str(directory / 'config.json'), '--no-weather'],
+            subprocess.run([sys.executable, str(HISTORY), d, d, '--config', str(directory / 'config.json'), '--no-weather', *args],
                            env={**os.environ, 'FW_HOME_LAT': '0', 'FW_HOME_LON': '0'},
                            check=True, capture_output=True, text=True)
             meta = json.loads((directory / 'history-data.json').read_text())
@@ -78,6 +82,18 @@ class HistoryTest(unittest.TestCase):
         meta = self.pack([MAIN, OTHER], [track('main-in', FAR, AT_MAIN)] +
                          [track('other-%d' % i, FAR, AT_OTHER, 270) for i in range(8)])
         self.assertEqual([c[1] for c in meta['flow']], [1])
+
+    def test_airliners_near_the_main_airport_are_its_own(self):
+        # Both end 2.9 nm along the line to the small field, so nearer to it than to the main airport.
+        near_other = (2.9, 0, 1000)
+        meta = self.pack([MAIN, OTHER], [
+            track('jet-in', FAR, near_other), track('jet-out', near_other, FAR), track('cub-in', FAR, near_other),
+            track('jet-far', FAR, (6, 0, 1000)),
+        ], kinds={'jet-in': 'large', 'jet-out': 'large', 'jet-far': 'large', 'cub-in': 'light'})
+        self.assertEqual(self.roles(meta), {
+            'jet-in': (0, 'AAA'), 'jet-out': (1, 'AAA'), 'cub-in': (0, 'BBB'),
+            'jet-far': (0, 'BBB'),      # beyond the main airport's 4 nm: the nearest field after all
+        })
 
     def test_single_airport(self):
         meta = self.pack([MAIN], [track('in', FAR, AT_MAIN), track('out', AT_MAIN, FAR)])
