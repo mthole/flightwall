@@ -155,13 +155,14 @@ landing, the training circuits round the small fields, the helicopter routes, an
 Colour it by activity (landing at or taking off from each nearby airport, local flying, passing through), runway
 direction, aircraft type or altitude; click a legend entry to hide it; zoom closer in; open the numbers by day for
 airport-specific counts. The activity is inferred from the closest airport within four nautical miles of a track's
-low-altitude endpoint (below 2,500 ft), not a confirmed flight plan. If both endpoints match, an arrival takes
-precedence, so a pass is counted only once; one that stays low and ends at the field it began at (a training circuit) is
-local flying. The Featured airports control defaults to the primary airport and up to two additional airports ranked by recorded airliner-size traffic.
-Choose individual airports or reset to automatic; all other arrivals and departures are grouped, not discarded.
-The Home Assistant history card saves the choice per signed-in user, while a standalone history page keeps the choice for that view only.
-Runway direction and weather still refer to the main airport. Existing recordings are reclassified on the next
-nightly rebuild without needing to collect new data.
+low-altitude endpoint (below 2,500 ft), not a confirmed flight plan; airliners that close to the main airport count as
+its own, even with a smaller field closer by. If both endpoints match, an arrival takes precedence, so a pass is
+counted only once; one that stays low and ends at the field it began at (a training circuit) is local flying. The
+Featured airports control defaults to the primary airport and up to two others with a real share (2%) of the recorded
+airliner-size traffic. Choose individual airports or reset to automatic; all other arrivals and departures are
+grouped, not discarded. The Home Assistant history card saves the choice per signed-in user, while a standalone
+history page keeps the choice for that view only. Runway direction and weather still refer to the main airport.
+Existing recordings are reclassified on the next nightly rebuild without needing to collect new data.
 
 To open it, add a view with the card in time-lapse mode (a **Panel** view fills the screen):
 
@@ -240,10 +241,13 @@ please open an issue.
 - The aircraft feeds and OpenStreetMap are only ever asked about **your home rounded to 0.1°**, a point a few miles
   away. Distances are worked out on your own machine. With your own receiver, positions stay on your network; route
   and aircraft lookups still name the flights they ask about.
-- The card's page lives at a random address that Home Assistant gives only to signed-in users. That address is the
-  only key: anyone who has it can open the page without signing in, and the map is centred on your home. So don't
-  share the address or pictures of your live map. If the address gets out, **Make a new page link** in the
-  integration's options (Configure) replaces it, and open cards move to the new one within 5 minutes.
+- The card's page requires a short-lived session issued through Home Assistant's authenticated API. The session is
+  carried by an HttpOnly cookie (Secure over HTTPS), not an address that can leak in logs or copied links. Sessions
+  expire after 10 minutes, with signed-in cards renewing them every 2 minutes without restarting playback. Logging
+  out/revoking the originating HA login invalidates its sessions; reloading the integration or choosing **Revoke page
+  sessions** in Configure also invalidates them. Old secret page links no longer work. After upgrading, a dashboard
+  that was left open reloads itself once, within 5 minutes, to get the new card. Previously downloaded flight data and
+  pictures of your map may still reveal your location, so don't share those.
 - Everything it records stays in your config folder, under `flightwall/`, and is in your Home Assistant backups.
   It's about 3 MB a day; logs more than seven months old are deleted each night, so it levels off at around 700 MB
   (`keep_months` in [docs/configuration.md](docs/configuration.md); `0` keeps everything).
