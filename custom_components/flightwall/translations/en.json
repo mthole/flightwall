@@ -34,12 +34,12 @@
         "data": {
           "receiver_url": "Your own ADS-B receiver (optional)",
           "aeroapi_key": "FlightAware AeroAPI key (optional)",
-          "new_page_link": "Make a new page link"
+          "revoke_page_sessions": "Revoke page sessions"
         },
         "data_description": {
           "receiver_url": "If you run a receiver (readsb, tar1090 or PiAware), Flightwall reads aircraft positions from it instead of adsb.fi, which stands in whenever it doesn't answer. Use the address of its map, such as {tar1090_example} or {piaware_example}.",
           "aeroapi_key": "Routes come from free databases, which are often out of date, so a route is shown only when it fits where the aircraft is. With a key, Flightwall asks FlightAware about aircraft about to fly over, and the board shows the exact route. Each lookup costs $0.005; Flightwall stays within the $5 a month the Personal tier includes.",
-          "new_page_link": "Gives the board's page a new address, so the old one stops working for anyone who copied it. Your cards and wall tablets move to the new one within 5 minutes."
+          "revoke_page_sessions": "Immediately invalidates existing page sessions. Signed-in cards automatically request a new one."
         }
       }
     },

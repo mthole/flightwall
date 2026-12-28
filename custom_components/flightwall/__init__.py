@@ -1,8 +1,8 @@
 """Flightwall: the aircraft around home, on a page made for a wall tablet, and a sensor for when one is overhead.
 
 The collector itself (server.py) is the same code that runs on its own in Docker. Here Home Assistant gives it the
-home position and elevation, the page is served through Home Assistant at a secret path (so it works over https and
-remote access, and only signed-in users are ever told the path), and flyovers become a binary sensor and events
+home position and elevation, the page is served through Home Assistant using short-lived login-bound sessions
+(so it works over https and remote access), and flyovers become a binary sensor and events
 instead of webhooks.
 """
 from __future__ import annotations
@@ -28,14 +28,14 @@ from .const import (
     CARD_URL,
     CONF_AEROAPI_KEY,
     CONF_RECEIVER_URL,
-    CONF_TOKEN,
+    DATA_SESSIONS,
     DOMAIN,
     EVENT_DISMISS,
     EVENT_FLYOVER_END,
     EVENT_FLYOVER_START,
     SIGNAL_UPDATE,
 )
-from .view import FlightwallView
+from .view import UPDATE_PATH, FlightwallSessionView, FlightwallView, PageSessions
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -45,11 +45,13 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Things that exist once, whether or not the integration is configured: the page view, the card, the API."""
     hass.data.setdefault(DOMAIN, {})
+    hass.http.register_view(FlightwallSessionView())
     hass.http.register_view(FlightwallView())
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, os.path.join(os.path.dirname(__file__), "frontend", "flightwall-card.js"), False)]
     )
-    frontend.add_extra_js_url(hass, f"{CARD_URL}?v={engine.VERSION}")
+    # Force a fresh card even when updating from the same version during development.
+    frontend.add_extra_js_url(hass, f"{CARD_URL}?v={engine.VERSION}&auth=2")
     websocket_api.async_register_command(hass, ws_page)
     return True
 
@@ -57,12 +59,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 @websocket_api.websocket_command({vol.Required("type"): "flightwall/page"})
 @callback
 def ws_page(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """The page's address, for the card. Only signed-in users can ask, so only they learn the secret path."""
-    token = hass.data.get(DOMAIN, {}).get(CONF_TOKEN)
-    if not token:
-        connection.send_error(msg["id"], "not_set_up", "Flightwall is not set up: add it under Settings > Devices & services")
-        return
-    connection.send_result(msg["id"], {"url": f"/flightwall/{token}/", "version": engine.VERSION})
+    """For cards from 0.1.8 and before, still running in a dashboard nobody has reloaded: a page that reloads it."""
+    connection.send_result(msg["id"], {"url": f"/flightwall/{UPDATE_PATH}", "version": engine.VERSION})
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -103,11 +101,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             dispatcher_send(hass, SIGNAL_UPDATE)
 
     await hass.async_add_executor_job(engine.start, build_area)
-    hass.data[DOMAIN][CONF_TOKEN] = entry.data[CONF_TOKEN]
+    # Older config entries may still contain the old URL token. It is deliberately
+    # ignored (no migration required, so an existing installation can roll back).
+    hass.data[DOMAIN][DATA_SESSIONS] = PageSessions()
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except Exception:
-        hass.data[DOMAIN].pop(CONF_TOKEN, None)
+        hass.data[DOMAIN].pop(DATA_SESSIONS, None)
         await hass.async_add_executor_job(engine.stop)
         raise
     entry.async_on_unload(entry.add_update_listener(_options_changed))
@@ -126,6 +126,6 @@ async def _options_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
-        hass.data[DOMAIN].pop(CONF_TOKEN, None)
+        hass.data[DOMAIN].pop(DATA_SESSIONS, None)
         await hass.async_add_executor_job(engine.stop)
     return ok
