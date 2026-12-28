@@ -235,10 +235,10 @@ please open an issue.
 - The card's page requires a short-lived session issued through Home Assistant's authenticated API. The session is
   carried by an HttpOnly cookie (Secure over HTTPS), not an address that can leak in logs or copied links. Sessions
   expire after 10 minutes, with signed-in cards renewing them every 2 minutes without restarting playback. Logging
-  out/revoking the originating HA login invalidates its sessions; reloading the integration or choosing **Revoke
-  page sessions** in Configure also invalidates them. Old secret page links no longer work. Refresh your dashboard
-  after upgrading so it loads the new card. Previously downloaded flight data and pictures of your map may still
-  reveal your location, so don't share those.
+  out/revoking the originating HA login invalidates its sessions; reloading the integration or choosing **Revoke page
+  sessions** in Configure also invalidates them. Old secret page links no longer work. After upgrading, a dashboard
+  that was left open reloads itself once, within 5 minutes, to get the new card. Previously downloaded flight data and
+  pictures of your map may still reveal your location, so don't share those.
 - Everything it records stays in your config folder, under `flightwall/`, and is in your Home Assistant backups.
   It's about 3 MB a day; logs more than seven months old are deleted each night, so it levels off at around 700 MB
   (`keep_months` in [docs/configuration.md](docs/configuration.md); `0` keeps everything).

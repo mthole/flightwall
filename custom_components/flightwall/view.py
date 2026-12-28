@@ -23,6 +23,21 @@ COOKIE = "flightwall_session"
 SESSION_TTL = 10 * 60
 MAX_SESSIONS = 256
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+# What a dashboard left open since before page sessions (0.1.8 and older) gets when its card asks for the page: it
+# reloads the dashboard, which brings the new card. A wall tablet has nobody to do that. Once an hour at most, in case
+# the browser comes back with the old card. Nothing here is private, so it needs no session.
+UPDATE_PATH = "update/"
+UPDATE_PAGE = b"""<!DOCTYPE html><meta charset="utf-8"><title>Flightwall</title>
+<style>body{margin:0;height:100vh;display:grid;place-items:center;background:#04060a;color:#9aa3b0;font:16px/1.45 Roboto,sans-serif}</style>
+<p>Flightwall was updated. Refresh this page to load it.</p>
+<script>
+const KEY = 'flightwall.reloaded';
+if (parent !== window && Date.now() - (+sessionStorage.getItem(KEY) || 0) > 3600000) {
+  sessionStorage.setItem(KEY, Date.now());
+  parent.location.reload();
+}
+</script>
+"""
 
 
 class PageSessions:
@@ -122,6 +137,8 @@ class FlightwallView(HomeAssistantView):
         return await self._serve(request, "POST", path)
 
     async def _serve(self, request: web.Request, method: str, path: str) -> web.Response:
+        if method == "GET" and path.startswith(UPDATE_PATH):
+            return web.Response(body=UPDATE_PAGE, headers={**HEADERS, "Content-Type": "text/html; charset=utf-8"})
         hass = request.app[KEY_HASS]
         sessions = _sessions(hass)
         if sessions is None or not _login_allowed(hass, request, sessions.login(request.cookies.get(COOKIE))):

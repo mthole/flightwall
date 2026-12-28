@@ -141,6 +141,15 @@ class HTTPTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.headers["Cache-Control"], "no-store")
         self.assertEqual([c[1] for c in self.calls], ["/", "/history.html", "/history-data.bin", "/api/state", "/board.js"])
 
+    async def test_dashboards_from_before_sessions_get_a_page_that_reloads_them(self):
+        for path in ("update/", "update/history.html?kiosk=1"):      # the old card adds its own page and options
+            response = await self.client.get("/flightwall/" + path)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.content_type, "text/html")
+            self.assertIn("parent.location.reload()", await response.text())
+        self.assertEqual((await self.client.post("/flightwall/update/")).status, 404)
+        self.assertFalse(self.calls)      # nothing from the collector without a session
+
     async def test_secure_cookie_when_https_terminates_at_proxy(self):
         response = await self.issue(Origin="https://example.invalid")
         self.assertEqual(response.status, 204)

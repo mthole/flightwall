@@ -10,11 +10,13 @@ from __future__ import annotations
 import logging
 import os
 
-from homeassistant.components import frontend
+import voluptuous as vol
+
+from homeassistant.components import frontend, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import dispatcher_send
@@ -33,7 +35,7 @@ from .const import (
     EVENT_FLYOVER_START,
     SIGNAL_UPDATE,
 )
-from .view import FlightwallSessionView, FlightwallView, PageSessions
+from .view import UPDATE_PATH, FlightwallSessionView, FlightwallView, PageSessions
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -50,7 +52,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     # Force a fresh card even when updating from the same version during development.
     frontend.add_extra_js_url(hass, f"{CARD_URL}?v={engine.VERSION}&auth=2")
+    websocket_api.async_register_command(hass, ws_page)
     return True
+
+
+@websocket_api.websocket_command({vol.Required("type"): "flightwall/page"})
+@callback
+def ws_page(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """For cards from 0.1.8 and before, still running in a dashboard nobody has reloaded: a page that reloads it."""
+    connection.send_result(msg["id"], {"url": f"/flightwall/{UPDATE_PATH}", "version": engine.VERSION})
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
