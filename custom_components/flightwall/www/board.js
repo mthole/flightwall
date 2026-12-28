@@ -6,10 +6,14 @@
 //                to look rather than where things are.
 //   flyover      SPLIT-FLAP BOARD: full-screen departures-board takeover while one aircraft is really overhead
 //                (the server decides: state.flyover).
-// Drawn as DOM + SVG on a fixed 1600 x 1000 stage scaled to the window. It only changes when the data does, and the
-// tiles flip only when the flight changes: frames are expensive on the wall tablet.
+// Drawn as DOM + SVG on a fixed stage scaled to the window: 1600 x 1000 with the panel beside the map, or 1000 x 1600
+// with the panel under it when the window is taller than it is wide. It only changes when the data does, and the tiles
+// flip only when the flight changes: frames are expensive on the wall tablet.
 //   new FlightBoard(hostElement, { api, demo, tier, quiet, zoom, build, kiosk })
-const MI = 1.15078, CYCLE_MS = 9000, POLL_MS = 4000, CX = 480, CY = 500, R = 430, FPS = 5;
+const MI = 1.15078, CYCLE_MS = 9000, POLL_MS = 4000, FPS = 5;
+// The two stages: size, and the map circle's centre and radius. _turn() switches between them, along with the .tall styles.
+const WIDE = { W: 1600, H: 1000, CX: 480, CY: 500, R: 430 }, TALL = { W: 1000, H: 1600, CX: 500, CY: 500, R: 462 };
+let { W, H, CX, CY, R } = WIDE;
 const DIRS = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'];
 // Aircraft silhouettes, seen from above, nose up, centred on 0,0 (a narrow-body airliner is about 92 units long).
 // Each outline is written as its right-hand half from nose to tail and mirrored, so it cannot come out lopsided;
@@ -66,11 +70,13 @@ const CSS = `
 .fb .dome .route em { font-style: normal; color: #fff; font-size: 84px; vertical-align: 24px; margin: 0 4px; }
 .fb .dome .city { top: 348px; font-weight: 500; font-size: 46px; letter-spacing: .06em; text-transform: uppercase; color: #b9c3d2; overflow: hidden; }
 .fb .dome .eta { top: 406px; font-weight: 600; font-size: 44px; letter-spacing: .05em; text-transform: uppercase; color: #ffcf5a; }
+.fb .dome .eta b { font-weight: inherit; }
 .fb .dome .look { top: 488px; font-weight: 800; font-size: 124px; line-height: 1; text-transform: uppercase; color: #7ee0a2; }
 .fb .dome .look i { display: block; font-style: normal; font-weight: 500; font-size: 30px; letter-spacing: .2em; color: #8793a5; margin-bottom: 8px; }
 .fb .dome .look small { display: block; font-weight: 600; font-size: 58px; color: #e8eaed; letter-spacing: .03em; margin-top: 12px; }
 .fb .dome .meta { top: 802px; font-weight: 600; font-size: 64px; letter-spacing: .03em; text-transform: uppercase; }
 .fb .dome .meta small { display: block; font-weight: 500; font-size: 30px; letter-spacing: .2em; color: #8793a5; }
+.fb .dome .meta small i { font-style: normal; }
 .fb .dome .pager { top: 936px; display: flex; gap: 14px; align-items: center; }
 .fb .dome .pager b { width: 16px; height: 16px; border-radius: 50%; background: #2a3546; }
 .fb .dome .pager b.on { background: #e8eaed; }
@@ -107,8 +113,49 @@ const CSS = `
 .fb .flap .row.xl .t { width: 202px; height: 292px; border-radius: 16px; font-size: 286px; line-height: 292px; }
 .fb .flap .t svg { position: absolute; left: 14%; top: 22%; width: 72%; height: 56%; }
 .fb .flap .dial { position: absolute; left: 1262px; top: 682px; width: 250px; height: 250px; }
+.fb .flap [data-lbl=flight] { left: 70px; top: 52px; }    .fb .flap [data-row=flight] { left: 70px; top: 90px; }
+.fb .flap [data-lbl=type] { right: 70px; top: 52px; }     .fb .flap [data-row=type] { right: 70px; top: 90px; }
+.fb .flap [data-row=hero] { left: 66px; top: 200px; }
+.fb .flap [data-lbl=a] { left: 70px; top: 518px; }        .fb .flap [data-row=from] { left: 70px; top: 554px; }
+.fb .flap [data-lbl=b] { right: 70px; top: 518px; }       .fb .flap [data-row=to] { right: 70px; top: 554px; }
+.fb .flap [data-lbl=alt] { left: 70px; top: 662px; }      .fb .flap [data-row=alt] { left: 70px; top: 698px; }
+.fb .flap [data-lbl=dist] { left: 640px; top: 662px; }    .fb .flap [data-row=dist] { left: 640px; top: 698px; }
+.fb .flap [data-lbl=eta] { left: 70px; top: 806px; }      .fb .flap [data-row=eta] { left: 70px; top: 842px; }
+.fb .flap [data-lbl=look] { left: 640px; top: 806px; }    .fb .flap [data-row=look] { left: 640px; top: 842px; }
 .fb .flap .t.go { animation: fbflip .46s both; animation-delay: calc(var(--i) * 26ms); }
 @keyframes fbflip { 0% { transform: rotateX(88deg); filter: brightness(.3); } 60% { transform: rotateX(-12deg); } 100% { transform: none; filter: none; } }
+/* portrait: the panel under the map, and the split-flap board as one column with the dial beside the short rows */
+.fb.tall .stage { width: 1000px; height: 1600px; }
+.fb.tall .dome { background: radial-gradient(500px 500px at 50% 500px, #0b1220, #04060a); }   /* (fades out inside the stage: no seam against the margins) */
+.fb.tall .dome .p { left: 50px; right: 50px; }
+.fb.tall .dome .clock { top: 24px; }
+.fb.tall .dome .air { top: 984px; }
+.fb.tall .dome .air.e { right: 330px; }
+.fb.tall .dome .route { top: 1068px; font-size: 170px; }
+.fb.tall .dome .city { top: 1244px; }
+.fb.tall .dome .eta { top: 948px; left: auto; text-align: right; font-size: 30px; font-weight: 500; letter-spacing: .2em; color: #8793a5; }
+.fb.tall .dome .eta b { display: block; font-weight: 600; font-size: 64px; line-height: 1.1; letter-spacing: .03em; color: #ffcf5a; }
+.fb.tall .dome .look { top: 1332px; right: 480px; font-size: 98px; }
+.fb.tall .dome .look small { font-size: 46px; margin-top: 11px; }
+.fb.tall .dome .meta { top: 1332px; left: 540px; font-size: 84px; line-height: 98px; }
+.fb.tall .dome .meta small { line-height: 1; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; }
+.fb.tall .dome .meta small i { display: none; }
+.fb.tall .dome .meta small span { position: absolute; left: 0; top: 146px; font-weight: 600; font-size: 46px; letter-spacing: .03em; color: #e8eaed; }
+.fb.tall .dome .pager { top: 1552px; }
+.fb.tall .dome .quiet { top: 1090px; }
+.fb.tall .flap .t { width: 57px; height: 90px; font-size: 81px; line-height: 90px; }
+.fb.tall .flap .row.xl .t { width: 117px; height: 169px; border-radius: 10px; font-size: 166px; line-height: 169px; }
+.fb.tall .flap .lbl, .fb.tall .flap .row { left: 60px; right: auto; }
+.fb.tall .flap [data-lbl=flight] { top: 62px; }     .fb.tall .flap [data-row=flight] { top: 98px; }
+.fb.tall .flap [data-lbl=type] { top: 221px; }      .fb.tall .flap [data-row=type] { top: 257px; }
+.fb.tall .flap [data-row=hero] { top: 386px; }
+.fb.tall .flap [data-lbl=a] { top: 594px; }         .fb.tall .flap [data-row=from] { top: 630px; }
+.fb.tall .flap [data-lbl=b] { top: 753px; }         .fb.tall .flap [data-row=to] { top: 789px; }
+.fb.tall .flap [data-lbl=alt] { top: 912px; }       .fb.tall .flap [data-row=alt] { top: 948px; }
+.fb.tall .flap [data-lbl=dist] { top: 1071px; }     .fb.tall .flap [data-row=dist] { top: 1107px; }
+.fb.tall .flap [data-lbl=eta] { top: 1230px; }      .fb.tall .flap [data-row=eta] { top: 1266px; }
+.fb.tall .flap [data-lbl=look] { top: 1389px; }     .fb.tall .flap [data-row=look] { top: 1425px; }
+.fb.tall .flap .dial { left: 586px; top: 1056px; width: 350px; height: 350px; }
 `;
 
 export class FlightBoard {
@@ -127,10 +174,15 @@ export class FlightBoard {
       <div class="tier flap"><div class="frame"></div>${this._flapStatic()}</div></div></div>`;
     this.root = host.firstElementChild; this.stage = this.root.firstElementChild;
     this.dome = this.stage.querySelector('.dome'); this.stat = this.dome.querySelector('.stat'); this.panel = this.dome.querySelector('.panel');
-    const $ = (q) => this.dome.querySelector(q); this.el = { acs: $('.acs'), trail: $('.trail'), past: $('.past'), ahead: $('.ahead'), spot: $('.spot'), grad: $('#fbspot'), clock: $('.clock'), info: $('.info'), pager: $('.pager') };
+    const $ = (q) => this.dome.querySelector(q); this.el = { svg: $('svg'), acs: $('.acs'), trail: $('.trail'), past: $('.past'), ahead: $('.ahead'), spot: $('.spot'), grad: $('#fbspot'), clock: $('.clock'), info: $('.info'), pager: $('.pager') };
     if (this.quiet === 'map') this._loadBase();
     this.flap = this.stage.querySelector('.flap');
-    this._fit = () => { const w = this.root.clientWidth, h = this.root.clientHeight, s = Math.min(w / 1600, h / 1000); this.scale = s; this._place(); };
+    this.tall = false;
+    this._fit = () => {
+      const w = this.root.clientWidth, h = this.root.clientHeight;
+      if (w && h && (h > w) !== this.tall) this._turn(h > w);      // (0 x 0 while the dashboard has the card hidden: leave it)
+      this.scale = Math.min(w / W, h / H); this._place();
+    };
     addEventListener('resize', this._fit); this._fit();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this._poll(); });
     this.root.addEventListener('click', () => {
@@ -146,9 +198,17 @@ export class FlightBoard {
 
   destroy() { clearInterval(this._timer); clearInterval(this._loop); clearTimeout(this._pollT); removeEventListener('resize', this._fit); }
 
+  _turn(tall) {                       // portrait <-> landscape, also live when a tablet is rotated: redraw everything on the other stage
+    ({ W, H, CX, CY, R } = tall ? TALL : WIDE); this.tall = tall; this.root.classList.toggle('tall', tall);
+    const E = this.el; E.svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    E.spot.setAttribute('cx', CX); E.spot.setAttribute('cy', CY); E.spot.setAttribute('r', R - 2);
+    this.statKey = null; this.spot = null; this.aheadOf = null; for (const o of this.acs.values()) o.x = null;      // place, don't glide
+    this.draw();
+  }
+
   _place() {                          // letterbox the stage; nudge it a few px every 3 min so nothing static burns in
     const k = Math.floor(Date.now() / 180000) % 4, dx = [0, 3, 3, 0][k], dy = [0, 0, 3, 3][k], s = this.scale;
-    this.stage.style.transform = `translate(${(this.root.clientWidth - 1600 * s) / 2 + dx}px, ${(this.root.clientHeight - 1000 * s) / 2 + dy}px) scale(${s})`;
+    this.stage.style.transform = `translate(${(this.root.clientWidth - W * s) / 2 + dx}px, ${(this.root.clientHeight - H * s) / 2 + dy}px) scale(${s})`;
   }
 
   async _poll() {
@@ -293,10 +353,10 @@ export class FlightBoard {
     const el = a.elev;
     const route = a.route ? `${esc(up(a.route.o.iata).slice(0, 4))}<em>→</em>${esc(up(a.route.d.iata).slice(0, 4))}` : esc(up(a.code || a.cs).slice(0, 8));
     const sub = a.route ? `${esc(city(a.route.o.city))} to ${esc(city(a.route.d.city))}` : a.airline ? '' : esc(a.op || kindWord(a));   // an airliner without a trustworthy route just shows its flight number
-    this.el.info.innerHTML = `<div class="p air">${esc(a.airline ? a.flight : a.type_name || a.type)}</div>
-      <div class="p route">${route}</div><div class="p city">${sub}</div><div class="p eta">${a.eta_min == null ? '' : 'Lands in ' + etaText(a.eta_min)}</div>
+    this.el.info.innerHTML = `<div class="p air${a.eta_min == null ? '' : ' e'}">${esc(a.airline ? a.flight : a.type_name || a.type)}</div>
+      <div class="p route">${route}</div><div class="p city">${sub}</div><div class="p eta">${a.eta_min == null ? '' : `Lands in <b>${etaText(a.eta_min)}</b>`}</div>
       <div class="p look"><i>LOOK</i>${el >= 78 ? 'Up' : dirWord(a.brg)}<small>${howHigh(el)}</small></div>
-      <div class="p meta"><small>${esc(a.airline ? a.type_name || a.type : a.reg || a.cs)} · ${miText(a.dist)} away</small>${ftText(a)}</div>`;
+      <div class="p meta"><small>${esc(a.airline ? a.type_name || a.type : a.reg || a.cs)}<i> · </i><span>${miText(a.dist)} away</span></small>${ftText(a)}</div>`;
   }
 
   _burst(ms) { const end = performance.now() + ms, step = () => { this._frame(); if (performance.now() < end) requestAnimationFrame(step); }; requestAnimationFrame(step); }
@@ -351,17 +411,13 @@ export class FlightBoard {
 
   // ---------------------------------------------------------------- split-flap takeover
   _flapStatic() {
-    const row = (id, n, style, cls = '') => `<div class="row ${cls}" data-row="${id}" style="${style}">${'<div class="t"></div>'.repeat(n)}</div>`;
+    const lbl = (id, text) => `<div class="lbl" data-lbl="${id}">${text}</div>`, row = (id, n, cls = '') => `<div class="row ${cls}" data-row="${id}">${'<div class="t"></div>'.repeat(n)}</div>`;   // (placed by the CSS)
     const ticks = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<path d="M0 -104 V${a % 90 ? -96 : -90}" stroke="#6b7078" stroke-width="${a % 90 ? 3 : 5}" transform="rotate(${a})"/>`).join('');
-    return `<div class="lbl" style="left:70px;top:52px">FLIGHT</div>${row('flight', 14, 'left:70px;top:90px')}
-      <div class="lbl" style="right:70px;top:52px">AIRCRAFT</div>${row('type', 9, 'right:70px;top:90px')}
-      ${row('hero', 7, 'left:66px;top:200px', 'xl')}
-      <div class="lbl" data-lbl="a" style="left:70px;top:518px">FROM</div>${row('from', 12, 'left:70px;top:554px')}
-      <div class="lbl" data-lbl="b" style="right:70px;top:518px">TO</div>${row('to', 12, 'right:70px;top:554px')}
-      <div class="lbl" style="left:70px;top:662px">ALTITUDE</div>${row('alt', 9, 'left:70px;top:698px', 'y')}
-      <div class="lbl" style="left:640px;top:662px">DISTANCE</div>${row('dist', 6, 'left:640px;top:698px', 'y')}
-      <div class="lbl" data-lbl="eta" style="left:70px;top:806px">LANDS IN</div>${row('eta', 8, 'left:70px;top:842px', 'y')}
-      <div class="lbl" style="left:640px;top:806px">LOOK</div>${row('look', 9, 'left:640px;top:842px', 'y')}
+    return `${lbl('flight', 'FLIGHT')}${row('flight', 14)}${lbl('type', 'AIRCRAFT')}${row('type', 9)}
+      ${row('hero', 7, 'xl')}
+      ${lbl('a', 'FROM')}${row('from', 12)}${lbl('b', 'TO')}${row('to', 12)}
+      ${lbl('alt', 'ALTITUDE')}${row('alt', 9, 'y')}${lbl('dist', 'DISTANCE')}${row('dist', 6, 'y')}
+      ${lbl('eta', 'LANDS IN')}${row('eta', 8, 'y')}${lbl('look', 'LOOK')}${row('look', 9, 'y')}
       <svg class="dial" viewBox="-120 -120 240 240"><circle r="112" fill="#141518" stroke="#2f3238" stroke-width="3"/>${ticks}
         <text y="-66" text-anchor="middle" font-family="BC" font-weight="800" font-size="30" fill="#f2c230">N</text>
         <g class="needle"><path d="M0 -92 L30 -22 L10 -32 L10 52 L-10 52 L-10 -32 L-30 -22 Z" fill="#f2c230"/></g>
@@ -385,7 +441,7 @@ export class FlightBoard {
     const key = a.id + '|' + (a.route ? a.route.o.iata + a.route.d.iata : a.route_pending ? '…' : '-'), flip = entering || key !== this.flapKey; this.flapKey = key;
     const el = a.elev, lbl = (k, v) => { this.flap.querySelector(`[data-lbl="${k}"]`).textContent = v; };
     this._tiles('flight', up(a.flight || a.cs), flip);
-    this._tiles('type', up(a.type_name || '').length <= 9 ? up(a.type_name) : up(a.type), flip, true);
+    this._tiles('type', up(a.type_name || '').length <= 9 ? up(a.type_name) : up(a.type), flip, !this.tall);     // (against the right edge, except in portrait's one column)
     if (a.route) {
       this._tiles('hero', up(a.route.o.iata).slice(0, 3).padEnd(3) + '>' + up(a.route.d.iata).slice(0, 3), flip);
       lbl('a', 'FROM'); lbl('b', 'TO'); this._tiles('from', city(a.route.o.city), flip); this._tiles('to', city(a.route.d.city), flip);

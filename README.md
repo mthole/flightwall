@@ -41,7 +41,8 @@ public stand-in for home).*
   FlightAware key confirms the route on the flyover board.
 - **A time-lapse of your sky.** Each night your recordings become a replay, a typical day and a long exposure of
   everything that flew over: [see below](#time-lapse).
-- **Made for a tablet on the wall.** It redraws only when the data changes and glides at 5 frames a second, so it
+- **Made for a tablet on the wall**, landscape or portrait: on an upright screen the details go under the map, and the
+  board is stacked to fit. It redraws only when the data changes and glides at 5 frames a second, so it
   doesn't cook an old tablet. It reloads itself when it's updated, even in kiosk browsers that cache hard.
 
 ## Install
@@ -79,12 +80,19 @@ view: map
 | `view` | `map` | Between flyovers: `map`, `dome` (the sky view, below), or `scope` (the map, and never take over the card). |
 | `zoom` | `map_nm` (12) | Map radius in nautical miles (the screen itself shows your units). Not used by `dome`. |
 | `kiosk` | off; on in Kiosk Satellite | On a wall tablet: a tap fires `flightwall_dismiss` (the blueprint sends the tablet back) instead of stepping to the next aircraft. |
-| `aspect_ratio` | `16/10` | Outside panel and sections views, which size the card themselves. |
+| `aspect_ratio` | `16/10` | Outside panel and sections views, which size the card themselves. A card taller than it is wide, such as `10/16`, gets the portrait layout. |
 | `page` | | `history` for the [time-lapse](#time-lapse) page. |
 
 <img src="docs/img/dome.jpg" alt="The sky view" width="49%">
 
 *`view: dome`: the sky as you see it lying on your back, overhead in the middle and the horizon at the rim.*
+
+<p>
+  <img src="docs/img/portrait-map.jpg" alt="The map on a portrait screen" width="30%">
+  <img src="docs/img/portrait-flyover.jpg" alt="The flyover board on a portrait screen" width="30%">
+</p>
+
+*On a portrait screen. It switches by itself when the tablet or phone is turned.*
 
 Distances and heights follow Home Assistant's unit system (miles and feet, or kilometres and metres). The card loads
 the page through Home Assistant, so it works anywhere your dashboard works (https, Nabu Casa, a VPN).

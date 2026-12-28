@@ -5,13 +5,13 @@
  *   zoom: 12                      map radius in nautical miles (default: map_nm in the config, 12)
  *   kiosk: true                   wall tablet: a tap fires flightwall_dismiss (the blueprint sends the tablet back to
  *                                 its home view) instead of stepping to the next aircraft. On by itself in Kiosk Satellite.
- *   aspect_ratio: 16/10           when not in a panel view (a panel view fills the screen)
+ *   aspect_ratio: 16/10           when not in a panel view (a panel view fills the screen); 10/16 for the portrait layout
  *   page: history                 the time-lapse page instead of the live board
  *
  * The page is served by the integration through Home Assistant itself, at a secret path the card asks for over the
  * signed-in websocket connection, so it works wherever this dashboard works (https, remote access) with no extra
  * setup. Shipped with the integration, which loads it by itself: no dashboard resource to add. */
-const VERSION = '0.1.7';
+const VERSION = '0.1.8';
 const PREF_KEY = 'flightwall.history_preferences';
 const validPreferences = value => value === null || (Array.isArray(value) && value.length <= 32 &&
   value.every(id => typeof id === 'string' && id.length <= 64));
