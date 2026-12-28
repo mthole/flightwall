@@ -124,7 +124,7 @@ class HTTPTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post("/api/flightwall/session")).status, 401)
         for path in ("", "api/state", "history.html", "history-data.json", "history-data.bin", "basemap.json", "board.js", "BarlowCondensed-Medium.ttf",
                      "old-secret/", "old-secret/api/state"):
-            self.assertEqual((await self.client.get("/flightwall/" + path)).status, 404)
+            self.assertEqual((await self.client.get("/flightwall/" + path)).status, 403)
         self.assertFalse(self.calls)
         response = await self.issue()
         self.assertEqual(response.status, 204)
@@ -147,7 +147,7 @@ class HTTPTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 200)
             self.assertEqual(response.content_type, "text/html")
             self.assertIn("parent.location.reload()", await response.text())
-        self.assertEqual((await self.client.post("/flightwall/update/")).status, 404)
+        self.assertEqual((await self.client.post("/flightwall/update/")).status, 403)
         self.assertFalse(self.calls)      # nothing from the collector without a session
 
     async def test_secure_cookie_when_https_terminates_at_proxy(self):
@@ -159,15 +159,15 @@ class HTTPTest(unittest.IsolatedAsyncioTestCase):
         await self.issue()
         self.assertEqual((await self.client.get("/flightwall/api/state")).status, 200)
         self.user.is_active = False
-        self.assertEqual((await self.client.get("/flightwall/api/state")).status, 404)
+        self.assertEqual((await self.client.get("/flightwall/api/state")).status, 403)
         self.user.is_active = True
         self.user.local_only = True
-        self.assertEqual((await self.client.get("/flightwall/api/state", headers={"X-Remote": "1"})).status, 404)
+        self.assertEqual((await self.client.get("/flightwall/api/state", headers={"X-Remote": "1"})).status, 403)
         self.logins["login-1"].expire_at = time.time() - 1
-        self.assertEqual((await self.client.get("/flightwall/api/state")).status, 404)
+        self.assertEqual((await self.client.get("/flightwall/api/state")).status, 403)
         self.logins["login-1"].expire_at = None
         del self.logins["login-1"]
-        self.assertEqual((await self.client.get("/flightwall/api/state")).status, 404)
+        self.assertEqual((await self.client.get("/flightwall/api/state")).status, 403)
         self.assertEqual((await self.issue()).status, 401)
 
     async def test_cookie_expiry_and_new_authenticated_session(self):
@@ -175,22 +175,22 @@ class HTTPTest(unittest.IsolatedAsyncioTestCase):
             await self.issue()
             self.assertEqual((await self.client.get("/flightwall/api/state")).status, 200)
             with patch.object(view, "monotonic", return_value=time.monotonic() + 11):
-                self.assertEqual((await self.client.get("/flightwall/api/state")).status, 404)
+                self.assertEqual((await self.client.get("/flightwall/api/state")).status, 403)
                 self.assertEqual((await self.issue()).status, 204)
                 self.assertEqual((await self.client.get("/flightwall/api/state")).status, 200)
         self.sessions.clear()
-        self.assertEqual((await self.client.get("/flightwall/api/state")).status, 404)
+        self.assertEqual((await self.client.get("/flightwall/api/state")).status, 403)
 
     async def test_unload_revokes_sessions(self):
         await self.issue()
         self.hass.data[view.DOMAIN].pop(view.DATA_SESSIONS)
-        self.assertEqual((await self.client.get("/flightwall/history-data.bin")).status, 404)
+        self.assertEqual((await self.client.get("/flightwall/history-data.bin")).status, 403)
         self.assertEqual((await self.issue()).status, 404)
 
     async def test_dismiss_requires_cookie_and_non_simple_same_origin_post(self):
         path = "/flightwall/api/dismiss"
         header = {"X-Flightwall-Request": "dismiss"}
-        self.assertEqual((await self.client.post(path, headers=header)).status, 404)
+        self.assertEqual((await self.client.post(path, headers=header)).status, 403)
         await self.issue()
         self.calls.clear()
         self.assertEqual((await self.client.post(path)).status, 404)

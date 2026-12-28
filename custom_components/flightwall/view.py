@@ -142,7 +142,8 @@ class FlightwallView(HomeAssistantView):
         hass = request.app[KEY_HASS]
         sessions = _sessions(hass)
         if sessions is None or not _login_allowed(hass, request, sessions.login(request.cookies.get(COOKIE))):
-            return _not_found()
+            # Not a 404: Home Assistant's service worker answers those with its own front page, inside the card.
+            return web.Response(status=403, text="no page session", headers=HEADERS)
         if method == "POST":
             # Cookies are ambient credentials; require a non-simple same-origin
             # browser request for the sole state-changing operation.
