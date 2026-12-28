@@ -13,6 +13,8 @@ permissions:
 jobs:
   hacs:
     name: HACS
+    # It checks the repository's settings (issues, topics) too, so it always fails in a fork. Pull requests from forks run here.
+    if: github.repository == 'mthole/flightwall'
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main
@@ -49,3 +51,21 @@ jobs:
           m=$(python -c "import json;print(json.load(open('custom_components/flightwall/manifest.json'))['version'])")
           grep -q "VERSION = '$m'" custom_components/flightwall/server.py || { echo "server.py VERSION is not $m"; exit 1; }
           grep -q "const VERSION = '$m'" custom_components/flightwall/frontend/flightwall-card.js || { echo "card VERSION is not $m"; exit 1; }
+
+  tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Python
+        run: |
+          python -m pip install --quiet aiohttp
+          python -m unittest discover -s tests -p 'test_*.py'
+      - name: JavaScript
+        run: node --test tests/*.test.cjs
