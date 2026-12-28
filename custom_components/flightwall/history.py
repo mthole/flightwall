@@ -185,10 +185,13 @@ for name in logs('tracks'):
                 continue
             raw += len(pts)
             # Keep one activity per pass (arrival wins if both endpoints match, as before).
-            # 0 landing, 1 taking off, 2 local (never above 4,000 ft), 3 passing through.
+            # 0 landing, 1 taking off, 2 local (up and back down at one field, or never above 4,000 ft), 3 passing through.
             arrival, departure = (endpoint_airport(q, kind == 'large') for q in (pts[-1], pts[0]))
+            low = max(q[3] for q in pts) < 4000
+            if low and arrival == departure:       # a training circuit, or a hop that came back
+                arrival = departure = None
             airport_id = arrival or departure
-            role = 0 if arrival else 1 if departure else 2 if max(q[3] for q in pts) < 4000 else 3
+            role = 0 if arrival else 1 if departure else 2 if low else 3
             runs = [pts]
             if SHIFT:                          # shift, cut to the public circle; a pass that leaves and comes back becomes two
                 runs, run = [], []

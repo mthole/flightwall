@@ -156,7 +156,8 @@ Colour it by activity (landing at or taking off from each nearby airport, local 
 direction, aircraft type or altitude; click a legend entry to hide it; zoom closer in; open the numbers by day for
 airport-specific counts. The activity is inferred from the closest airport within four nautical miles of a track's
 low-altitude endpoint (below 2,500 ft), not a confirmed flight plan. If both endpoints match, an arrival takes
-precedence, so a pass is counted only once. The Featured airports control defaults to the primary airport and up to two additional airports ranked by recorded airliner-size traffic.
+precedence, so a pass is counted only once; one that stays low and ends at the field it began at (a training circuit) is
+local flying. The Featured airports control defaults to the primary airport and up to two additional airports ranked by recorded airliner-size traffic.
 Choose individual airports or reset to automatic; all other arrivals and departures are grouped, not discarded.
 The Home Assistant history card saves the choice per signed-in user, while a standalone history page keeps the choice for that view only.
 Runway direction and weather still refer to the main airport. Existing recordings are reclassified on the next

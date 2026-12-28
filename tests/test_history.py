@@ -95,6 +95,13 @@ class HistoryTest(unittest.TestCase):
             'jet-far': (0, 'BBB'),      # beyond the main airport's 4 nm: the nearest field after all
         })
 
+    def test_circuits_at_one_field_are_local_flying(self):
+        meta = self.pack([MAIN, OTHER], [
+            track('circuit', AT_OTHER, (3.5, 0, 900)),
+            track('hop', AT_MAIN, AT_OTHER),
+        ])
+        self.assertEqual(self.roles(meta), {'circuit': (2, None), 'hop': (0, 'BBB')})
+
     def test_single_airport(self):
         meta = self.pack([MAIN], [track('in', FAR, AT_MAIN), track('out', AT_MAIN, FAR)])
         self.assertEqual(self.roles(meta), {'in': (0, 'AAA'), 'out': (1, 'AAA')})
