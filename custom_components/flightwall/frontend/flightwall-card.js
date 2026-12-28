@@ -12,6 +12,7 @@
  * via an authenticated HTTP request, so it works wherever this dashboard works (https, remote access) with no extra
  * setup. Shipped with the integration, which loads it by itself: no dashboard resource to add. */
 const VERSION = '0.1.8';
+const SESSION_MS = 600000, RENEW_MS = 120000, RETRY_MS = 30000;     // SESSION_MS: SESSION_TTL in view.py
 
 class FlightwallCard extends HTMLElement {
   static getStubConfig() { return { view: 'map' }; }
@@ -24,13 +25,22 @@ class FlightwallCard extends HTMLElement {
     this._size();
   }
 
-  set hass(h) { this._hass = h; if (!this._built) this._build(); }
+  set hass(h) {
+    const back = this._hass && this._hass.connected === false && h.connected;
+    this._hass = h;
+    if (!this._built) this._build();
+    else if (back) this._load();      // Home Assistant may have restarted, and page sessions don't outlive it
+  }
   set layout(v) { this._panel = v === 'panel'; this._grid = v === 'grid'; this._size(); }
   set isPanel(v) { this._panel = !!v; this._size(); }
   getCardSize() { return 8; }
   getGridOptions() { return { columns: 'full', rows: 8, min_rows: 4 }; }
 
   connectedCallback() {
+    if (!this._onVisible) {           // a tablet that slept: don't leave the board waiting for the next renewal
+      this._onVisible = () => { if (!document.hidden && Date.now() - this._renewedAt >= RENEW_MS) this._load(); };
+      document.addEventListener('visibilitychange', this._onVisible);
+    }
     for (let n = this; n; n = n.parentNode || n.host) if (n.localName === 'hui-panel-view') { this._panel = true; break; }
     this._size();
     if (this._hass && !this._built) this._build();
@@ -47,6 +57,8 @@ class FlightwallCard extends HTMLElement {
       .off iframe{display:none}.off .m{display:flex}</style>
       <ha-card><iframe title="Flights overhead" allow="fullscreen"></iframe><div class="m"></div></ha-card>`;
     this._card = this.shadowRoot.querySelector('ha-card');
+    this._frame = this.shadowRoot.querySelector('iframe');
+    this._frame.addEventListener('load', () => this._loaded());
     this._size();
     this._load();
   }
@@ -74,7 +86,20 @@ class FlightwallCard extends HTMLElement {
 
   disconnectedCallback() {
     if (this._onResize) { window.removeEventListener('resize', this._onResize); this._onResize = null; }
+    if (this._onVisible) { document.removeEventListener('visibilitychange', this._onVisible); this._onVisible = null; }
     clearTimeout(this._t); this._t = null;
+    // Back in the page, an iframe loads its address again by itself, and by then the session may have lapsed ("not
+    // found"). So it comes back empty, and _load gives it the address once there is a new session.
+    if (this._frame) { this._url = null; this._frame.removeAttribute('src'); }
+  }
+
+  // The page is HTML; plain text is the server turning the session down (a browser that blocks the cookie, say).
+  _loaded() {
+    const doc = this._frame.contentDocument;
+    if (!this._url || !doc || doc.contentType !== 'text/plain') return;
+    this._url = null;
+    this._say('The page did not open. Trying again soon.');
+    clearTimeout(this._t); this._t = setTimeout(() => this._load(), RETRY_MS);
   }
 
   _say(message) {
@@ -87,7 +112,7 @@ class FlightwallCard extends HTMLElement {
     this._loading = true;
     clearTimeout(this._t);
     this._t = null;
-    let delay = 120000;
+    let delay = RENEW_MS;
     try {
       // HA attaches its own bearer authorization. The response sets an HttpOnly
       // cookie; neither the HA credential nor the page session goes in the iframe URL.
@@ -104,19 +129,23 @@ class FlightwallCard extends HTMLElement {
       const url = '/flightwall/' + (c.page === 'history' ? 'history.html' : '') + (q.toString() ? '?' + q : '');
       // A normal renewal never restarts playback. If a suspended browser slept
       // through the cookie's expiry, reload once after it has a new session.
-      if (url !== this._url || Date.now() - this._renewedAt >= 600000) {
+      if (url !== this._url || Date.now() - this._renewedAt >= SESSION_MS) {
         this._url = url;
-        this.shadowRoot.querySelector('iframe').src = url;
+        this._frame.src = url;
       }
       this._renewedAt = Date.now();
       this._card.classList.remove('off');
     } catch (e) {
       if (!this.isConnected) return;
-      this._url = null;
-      this._say((e && e.message) || 'Not available');
-      delay = 30000;
+      // The last session outlives a failed renewal or two (Wi-Fi, a restart): leave the page up until it has lapsed.
+      if (!this._url || Date.now() - this._renewedAt >= SESSION_MS) {
+        this._url = null;
+        this._say((e && e.message) || 'Not available');
+      }
+      delay = RETRY_MS;
     } finally {
       this._loading = false;
+      clearTimeout(this._t);
       if (this.isConnected) this._t = setTimeout(() => this._load(), delay);
     }
   }
